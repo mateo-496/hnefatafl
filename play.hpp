@@ -8,7 +8,7 @@ enum class Result { Ongoing, AttackersWin, DefendersWin };
 
 template <class V>
 Result result(const Board<V>& board) {
-    res = Result::AttackersWin;
+    Result res = Result::AttackersWin;
     for (int i = 0; i < board.CELLS; i++) {
         if (board.cells[i] == Cell::King) {
             if (board.is_corner(i)) {
