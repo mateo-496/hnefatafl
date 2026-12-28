@@ -2,6 +2,8 @@
 //
 //   ./build/match              200 openings, depth 4
 //   ./build/match 1000 3       1000 openings, depth 3
+//   ./build/match 200 4 data/network.txt
+//                              the network against evaluate
 //
 // Every opening is played twice, so that each player attacks once and defends
 // once. The defenders have an easier job, so this keeps the match fair.
@@ -19,6 +21,7 @@
 #include "avoid_repeats.hpp"
 #include "evaluate.hpp"
 #include "game.hpp"
+#include "nnue.hpp"
 #include "progress.hpp"
 #include "random_move.hpp"
 #include "search.hpp"
@@ -113,5 +116,16 @@ int main(int argc, char** argv) {
     auto new_eval = [](const Board<Variant>& board) {
         return evaluate(board, 10, 2, 1, 1, 0.5);
     };
-    compare("new", new_eval, "old", old_eval, openings, depth);
+
+    if (argc > 3) {
+        const Network network = load_network(argv[3]);
+        // The lambda only holds a reference, so the search never copies the
+        // weights.
+        auto network_eval = [&](const Board<Variant>& board) {
+            return evaluate_network(network, board);
+        };
+        compare("network", network_eval, "evaluate", new_eval, openings, depth);
+    } else {
+        compare("new", new_eval, "old", old_eval, openings, depth);
+    }
 }
