@@ -14,9 +14,19 @@ struct Board {
     static constexpr int N = V::N;
     static constexpr int W = N + 2;
     static constexpr int CELLS = W * W;
+    static constexpr std::array<int, 4> DIRS = {+1, -1, +W, -W};
 
     static constexpr int index(int a, int b) {
         return (a+1) * W + b+1;
+    }
+    
+    static constexpr bool is_throne(int i) {
+        return i == index(N/2, N/2);
+    }
+
+    static constexpr bool is_corner(int i) {
+        return i == index(0, 0) || i == index(0, N-1) 
+            || i == index(N-1, 0) || i == index(N-1, N-1);
     }
 
     std::array<Cell, CELLS> cells;
@@ -55,6 +65,10 @@ Cell to_cell(char ch) {
     throw std::invalid_argument(std::string("unknown piece: ") + ch);
 }
 
+bool belongs_to(Cell cell, Side side) {
+    return (side == Side::Attackers && cell == Cell::Attacker) 
+           || (side == Side::Defenders && (cell == Cell::Defender || cell == Cell::King));
+}
 
 template <class V>
 std::string print(const Board<V>& board) {
