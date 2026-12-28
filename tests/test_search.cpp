@@ -25,6 +25,25 @@ void check_score(const std::string& name, const Board<Brandubh>& board,
                std::to_string(got));
 }
 
+void check_same_score(const std::string& name, const Board<Brandubh>& board,
+                      int depth) {
+    const double expected = minimax(board, depth);
+    const double got = alphabeta(board, depth, -INFINITY, INFINITY);
+    report(name, got == expected,
+           "minimax " + std::to_string(expected) + ", alphabeta " +
+               std::to_string(got));
+}
+
+void check_move_is_best(const std::string& name, const Board<Brandubh>& board,
+                        int depth) {
+    const double expected = minimax(board, depth);
+    const Board<Brandubh> after = play(board, best_move(board, depth));
+    const double got = minimax(after, depth - 1);
+    report(name, got == expected,
+           "the best score is " + std::to_string(expected) +
+               ", the chosen move gives " + std::to_string(got));
+}
+
 // best_move must reach a position with this result straight away.
 void check_wins_now(const std::string& name, const Board<Brandubh>& board,
                     int depth, Result expected) {
@@ -79,7 +98,27 @@ int main() {
     check_score("king captured, depth 1", capture, 1, 10000);
     check_score("king captured, depth 2", capture, 2, 10001);
 
+    // Pruning must never change the score.
+    std::cout << "alphabeta\n";
+    for (int depth = 1; depth <= 4; depth++) {
+        const std::string suffix = ", depth " + std::to_string(depth);
+        check_same_score("start" + suffix, start, depth);
+        check_same_score("king escapes" + suffix, escape, depth);
+        check_same_score("king captured" + suffix, capture, depth);
+        check_same_score("king threatens to escape" + suffix, block, depth);
+    }
+
+    // The chosen move must be worth as much as the position itself. Two moves
+    // can be equally good, so this compares scores and not moves.
     std::cout << "best_move\n";
+    for (int depth = 1; depth <= 4; depth++) {
+        const std::string suffix = ", depth " + std::to_string(depth);
+        check_move_is_best("start" + suffix, start, depth);
+        check_move_is_best("king threatens to escape" + suffix, block, depth);
+        auto defenders = start;
+        defenders.turn = Side::Defenders;
+        check_move_is_best("start, defenders" + suffix, defenders, depth);
+    }
     for (int depth = 1; depth <= 3; depth++) {
         const std::string suffix = ", depth " + std::to_string(depth);
         check_wins_now("defenders escape" + suffix, escape, depth,

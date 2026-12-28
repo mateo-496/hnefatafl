@@ -6,7 +6,7 @@
 CXX      ?= g++
 CXXFLAGS := -std=c++20 -Wall -Wextra -I..
 DEBUG    := -g -fsanitize=address,undefined
-TESTS    := board moves play game evaluate search perft
+TESTS    := board moves play game evaluate search order perft
 
 .PHONY: all clean $(TESTS)
 all: $(TESTS)
@@ -15,8 +15,8 @@ $(TESTS): %: build/test_%
 	@echo "== $@"
 	@./$<
 
-# These two do a lot of work, so they are optimised instead of sanitized.
-build/test_search build/test_perft: DEBUG := -O3
+# These do a lot of work, so they are optimised instead of sanitized.
+build/test_search build/test_order build/test_perft: DEBUG := -O3
 
 build/test_%: test_%.cpp $(wildcard ../*.hpp)
 	@mkdir -p build
