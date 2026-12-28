@@ -1,84 +1,117 @@
-#include <chrono>
+// Which of two evaluations plays better?
+//
+//   ./build/match              200 openings, depth 4
+//   ./build/match 1000 3       1000 openings, depth 3
+//
+// Every opening is played twice, so that each player attacks once and defends
+// once. The defenders have an easier job, so this keeps the match fair.
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
 #include <iostream>
+#include <mutex>
 #include <random>
 #include <string>
+#include <thread>
+#include <vector>
 
+#include "avoid_repeats.hpp"
+#include "evaluate.hpp"
 #include "game.hpp"
 #include "progress.hpp"
 #include "random_move.hpp"
 #include "search.hpp"
+#include "variants.hpp"
 
-using B = Board<Brandubh>;
+using Variant = Brandubh;
 
-// A player is any function that takes a board and returns a move.
+constexpr int RANDOM_MOVES = 4;
+constexpr int MAX_MOVES = 200;  // a longer game is a draw
 
-auto random_player(std::mt19937& rng) {
-    return [&rng](const B& board) {
-        return random_move(board, rng);
-    };
+template <class V>
+Game<V> random_opening(std::mt19937& rng) {
+    while (true) {
+        Game<V> game;
+        for (int i = 0; i < RANDOM_MOVES && game.status() == Result::Ongoing; i++)
+            game.play_move(random_move(game.board, rng));
+        if (game.status() == Result::Ongoing) return game;
+    }
 }
 
-auto minimax_player(int depth) {
-    return [depth](const B& board) {
-        // minimax has no use for alpha and beta, so they are ignored.
-        return find_best(board, depth, [](const B& b, int d, double, double) {
-                   return minimax(b, d);
-               }).move;
+// 1 if the attackers win, 0 if they lose, 0.5 for a draw.
+template <class V, class AttackerEval, class DefenderEval>
+double play_out(Game<V> game, int depth, AttackerEval attacker,
+                DefenderEval defender) {
+    auto choose = [&](auto eval) {
+        const Move best = find_best(game.board, depth, eval).move;
+        return avoid_going_back(game, best, depth, eval);
     };
+    while (game.status() == Result::Ongoing) {
+        if (game.history.size() >= MAX_MOVES) return 0.5;
+        const bool attacking = game.board.turn == Side::Attackers;
+        game.play_move(attacking ? choose(attacker) : choose(defender));
+    }
+    return game.status() == Result::AttackersWin ? 1 : 0;
 }
 
-auto alphabeta_player(int depth) {
-    return [depth](const B& board) {
-        return find_best(board, depth).move;
-    };
-}
+template <class EvalA, class EvalB>
+void compare(const std::string& name_a, EvalA a, const std::string& name_b,
+             EvalB b, int openings, int depth) {
+    std::atomic<int> next = 0;
+    std::mutex mutex;  // protects everything below
+    int done = 0;
+    double attacking = 0, defending = 0;  // points won by A on each side
+    double squares = 0;
 
-template <class Attacker, class Defender>
-void match(const std::string& name, Attacker attacker, Defender defender,
-           int games) {
-    int attacker_wins = 0;
-    std::size_t moves = 0;
-    const auto begin = std::chrono::steady_clock::now();
+    auto worker = [&] {
+        while (true) {
+            const int id = next++;
+            if (id >= openings) return;
+            std::mt19937 rng(id);
+            const Game<Variant> opening = random_opening<Variant>(rng);
+            const double as_attacker = play_out(opening, depth, a, b);
+            const double as_defender = 1 - play_out(opening, depth, b, a);
 
-    for (int i = 0; i < games; i++) {
-        Game<Brandubh> game;
-        while (game.status() == Result::Ongoing) {
-            const bool attacking = game.board.turn == Side::Attackers;
-            game.play_move(attacking ? attacker(game.board)
-                                     : defender(game.board));
+            const std::lock_guard lock(mutex);
+            attacking += as_attacker;
+            defending += as_defender;
+            const double points = (as_attacker + as_defender) / 2;
+            squares += points * points;
+            progress(++done, openings);
         }
-        if (game.status() == Result::AttackersWin) attacker_wins++;
-        moves += game.history.size();
-        progress(i + 1, games);
+    };
+    {
+        const int threads = std::max(1u, std::thread::hardware_concurrency());
+        std::vector<std::jthread> pool;
+        for (int i = 0; i < threads; i++) pool.emplace_back(worker);
     }
     clear_progress();
 
-    const std::chrono::duration<double> time =
-        std::chrono::steady_clock::now() - begin;
-    std::cout << name << ": attackers " << attacker_wins << ", defenders "
-              << games - attacker_wins << ", average "
-              << static_cast<double>(moves) / games << " moves, "
-              << time.count() << " s" << std::endl;
+    const double mean = (attacking + defending) / 2 / openings;
+    const double error =
+        std::sqrt(std::max(0.0, squares / openings - mean * mean) / openings);
+    std::cout << name_a << " vs " << name_b << ", depth " << depth << ", "
+              << 2 * openings << " games\n"
+              << "  " << name_a << " scores " << 100 * mean << "% (+/- "
+              << 200 * error << ")\n"
+              << "  attacking " << 100 * attacking / openings
+              << "%, defending " << 100 * defending / openings << "%\n"
+              << "  " << name_b << " attacking "
+              << 100 * (1 - defending / openings) << "%, defending "
+              << 100 * (1 - attacking / openings) << "%" << std::endl;
 }
 
 int main(int argc, char** argv) {
-    const int games = argc > 1 ? std::stoi(argv[1]) : 100;
-    const int max_depth = argc > 2 ? std::stoi(argv[2]) : 3;
+    const int openings = argc > 1 ? std::stoi(argv[1]) : 200;
+    const int depth = argc > 2 ? std::stoi(argv[2]) : 4;
 
-    std::mt19937 rng(42);
-    const auto random = random_player(rng);
-
-    match("random vs random", random, random, games);
-
-    for (int depth = 1; depth <= max_depth; depth++) {
-        const std::string name = "alphabeta " + std::to_string(depth);
-        rng.seed(42);  // the same luck for every match
-        match(name + " vs random", alphabeta_player(depth), random, games);
-        rng.seed(42);
-        match("random vs " + name, random, alphabeta_player(depth), games);
-    }
-
-    // Plays the same moves as alphabeta 2.
-    rng.seed(42);
-    match("minimax 2 vs random", minimax_player(2), random, games);
+    // Weights: pieces, distance, mobility, capture, near.
+    auto old_eval = [](const Board<Variant>& board) {
+        return evaluate(board, 10, 2, 0, 0, 0);
+    };
+    auto new_eval = [](const Board<Variant>& board) {
+        return evaluate(board, 10, 2, 1, 1, 0.5);
+    };
+    compare("new", new_eval, "old", old_eval, openings, depth);
 }

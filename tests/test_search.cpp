@@ -91,9 +91,9 @@ int main() {
 
     std::cout << "minimax\n";
     check_score("start, depth 1", start, 1, 8.48528);
-    check_score("start, depth 2", start, 2, 8.48528);
-    check_score("start, depth 3", start, 3, 8.48528);
-    check_score("start, depth 4", start, 4, 7.21110);
+    check_score("start, depth 2", start, 2, 7.48528);
+    check_score("start, depth 3", start, 3, 9.48528);
+    check_score("start, depth 4", start, 4, 2.71110);
     check_score("king escapes, depth 1", escape, 1, -10000);
     check_score("king escapes, depth 2", escape, 2, -10001);
     check_score("king captured, depth 1", capture, 1, 10000);

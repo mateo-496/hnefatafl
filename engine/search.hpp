@@ -14,6 +14,15 @@
 // counts down.
 constexpr double WIN = 10000;
 
+// The evaluation used unless you pass another one. An evaluation is anything
+// that can be called with a board and returns a score.
+struct DefaultEval {
+    template <class V>
+    double operator()(const Board<V>& board) const {
+        return evaluate(board);
+    }
+};
+
 struct SearchResult {
     Move move;
     double score;
@@ -67,12 +76,13 @@ double minimax(const Board<V>& board, int depth) {
 
 // alpha: the score the attackers are already sure of.
 // beta:  the score the defenders are already sure of.
-template <class V>
-double alphabeta(const Board<V>& board, int depth, double alpha, double beta) {
+template <class V, class Eval = DefaultEval>
+double alphabeta(const Board<V>& board, int depth, double alpha, double beta,
+                 Eval eval = {}) {
     const Result r = result(board);
     if (r == Result::AttackersWin) return WIN + depth;
     if (r == Result::DefendersWin) return -WIN - depth;
-    if (depth == 0) return evaluate(board);
+    if (depth == 0) return eval(board);
 
     std::vector<Move> moves = legal_moves(board);
     if (depth > 1) order_moves(board, moves);
@@ -83,7 +93,7 @@ double alphabeta(const Board<V>& board, int depth, double alpha, double beta) {
         double best = -INFINITY;
         for (Move move : moves) {
             const double score =
-                alphabeta(play(board, move), depth - 1, alpha, beta);
+                alphabeta(play(board, move), depth - 1, alpha, beta, eval);
             best = std::max(best, score);
             alpha = std::max(alpha, score);
             if (beta <= alpha) break;
@@ -95,7 +105,7 @@ double alphabeta(const Board<V>& board, int depth, double alpha, double beta) {
         double best = INFINITY;
         for (Move move : moves) {
             const double score =
-                alphabeta(play(board, move), depth - 1, alpha, beta);
+                alphabeta(play(board, move), depth - 1, alpha, beta, eval);
             best = std::min(best, score);
             beta = std::min(beta, score);
             if (beta <= alpha) break;
@@ -104,13 +114,11 @@ double alphabeta(const Board<V>& board, int depth, double alpha, double beta) {
     }
 }
 
-// The best move and its score, looking `depth` moves ahead. The board must
-// have at least one legal move. `search` is called as
-// search(board, depth, alpha, beta); without it, alphabeta is used.
-template <class V, class Search = decltype(&alphabeta<V>)>
-SearchResult find_best(const Board<V>& board, int depth,
-                       Search search = &alphabeta<V>) {
-    std::vector<Move> moves = legal_moves(board);
+// The best of the given moves and its score, looking `depth` moves ahead.
+// `moves` must not be empty.
+template <class V, class Eval = DefaultEval>
+SearchResult find_best_among(const Board<V>& board, std::vector<Move> moves,
+                             int depth, Eval eval = {}) {
     order_moves(board, moves);
 
     const bool attacking = board.turn == Side::Attackers;
@@ -119,10 +127,17 @@ SearchResult find_best(const Board<V>& board, int depth,
     for (Move move : moves) {
         const Board<V> next = play(board, move);
         const double score =
-            attacking ? search(next, depth - 1, best.score, INFINITY)
-                      : search(next, depth - 1, -INFINITY, best.score);
+            attacking
+                ? alphabeta(next, depth - 1, best.score, INFINITY, eval)
+                : alphabeta(next, depth - 1, -INFINITY, best.score, eval);
         if (attacking ? score > best.score : score < best.score)
             best = {move, score};
     }
     return best;
+}
+
+// The same, among all the legal moves.
+template <class V, class Eval = DefaultEval>
+SearchResult find_best(const Board<V>& board, int depth, Eval eval = {}) {
+    return find_best_among(board, legal_moves(board), depth, eval);
 }

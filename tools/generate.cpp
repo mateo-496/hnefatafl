@@ -1,3 +1,22 @@
+// Plays alphabeta against itself and saves every position, to train a network.
+//
+//   ./build/generate                              10 games on the screen
+//   ./build/generate data/positions.txt 1000      1000 games in a file
+//   ./build/generate data/positions.txt 1000 4 7 8
+//                                                 depth 4, seed 7, 8 threads
+//
+// If the file already exists, say what to do with it, anywhere on the line:
+//   --append       keep it and add new games at the end
+//   --overwrite    start again from nothing
+//
+// One line per position:
+//   game  squares  side to move  score  winner
+// The score is from the attackers' point of view. The winner is 1 if the
+// attackers won the game, 0 if the defenders did.
+//
+// Players avoid going back to a position the game has already seen. Games
+// longer than MAX_MOVES have no winner and are not saved.
+
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
@@ -10,6 +29,7 @@
 #include <thread>
 #include <vector>
 
+#include "avoid_repeats.hpp"
 #include "game.hpp"
 #include "progress.hpp"
 #include "random_move.hpp"
@@ -19,6 +39,7 @@
 using Variant = Brandubh;
 
 constexpr int RANDOM_MOVES = 6;  // makes every game different
+constexpr int MAX_MOVES = 200;
 
 template <class V>
 struct Sample {
@@ -38,7 +59,7 @@ void write_sample(std::ostream& out, int game_id, const Sample<V>& sample,
         << sample.score << ' ' << winner << '\n';
 }
 
-// Returns the number of positions written.
+// Returns the number of positions written, 0 if the game was too long.
 template <class V>
 std::size_t play_one_game(std::ostream& out, int game_id, int depth,
                           std::mt19937& rng) {
@@ -48,9 +69,11 @@ std::size_t play_one_game(std::ostream& out, int game_id, int depth,
 
     std::vector<Sample<V>> samples;
     while (game.status() == Result::Ongoing) {
+        if (game.history.size() >= MAX_MOVES) return 0;
         const SearchResult best = find_best(game.board, depth);
+        // The score belongs to the board, whatever happened before it.
         samples.push_back({game.board, best.score});
-        game.play_move(best.move);
+        game.play_move(avoid_going_back(game, best.move, depth));
     }
 
     // Only now do we know who won.
@@ -113,8 +136,9 @@ int main(int argc, char** argv) {
     std::ostream& out = path.empty() ? std::cout : file;
 
     std::atomic<int> next_game = first_game;
-    std::mutex mutex;  // protects out, done and positions
+    std::mutex mutex;  // protects everything below, and out
     int done = 0;
+    int too_long = 0;
     std::size_t positions = 0;
 
     auto worker = [&] {
@@ -137,6 +161,7 @@ int main(int argc, char** argv) {
             const std::lock_guard lock(mutex);
             out << text.str();
             positions += count;
+            if (count == 0) too_long++;
             done++;
             if (!path.empty())
                 progress(done, games, std::to_string(positions) + " positions");
@@ -148,5 +173,6 @@ int main(int argc, char** argv) {
         for (int i = 0; i < threads; i++) pool.emplace_back(worker);
     }  // waits here until every thread has finished
 
-    if (!path.empty()) std::cerr << '\n';
+    if (!path.empty())
+        std::cerr << '\n' << too_long << " games not saved (too long)\n";
 }

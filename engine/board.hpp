@@ -15,6 +15,7 @@ struct Board {
     static constexpr int W = N + 2;
     static constexpr int CELLS = W * W;
     static constexpr std::array<int, 4> DIRS = {+1, -1, +W, -W};
+    static constexpr std::array<int, 4> DIAGONALS = {+W + 1, +W - 1, -W + 1, -W - 1};
 
     static constexpr int index(int a, int b) {
         return (a+1) * W + b+1;
