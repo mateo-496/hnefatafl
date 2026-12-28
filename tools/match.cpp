@@ -33,15 +33,6 @@ auto alphabeta_player(int depth) {
     };
 }
 
-// Draws a bar on one line. It goes to cerr, so "./match > file" skips it.
-void progress(int done, int total) {
-    const int width = 30;
-    const int filled = width * done / total;
-    std::cerr << "\r[" << std::string(filled, '#')
-              << std::string(width - filled, '.') << "] " << done << "/"
-              << total << std::flush;
-}
-
 template <class Attacker, class Defender>
 void match(const std::string& name, Attacker attacker, Defender defender,
            int games) {
