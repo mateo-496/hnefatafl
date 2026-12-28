@@ -73,10 +73,10 @@ int main() {
           3);
 
     // Not a pass or fail: how long one move takes.
-    std::cout << "\nTime for best_move from the start position\n";
+    std::cout << "\nTime for find_best from the start position\n";
     for (int depth = 4; depth <= 6; depth++) {
         const auto begin = std::chrono::steady_clock::now();
-        best_move(start, depth);
+        find_best(start, depth);
         const std::chrono::duration<double> time =
             std::chrono::steady_clock::now() - begin;
         std::cout << "depth " << depth << ": " << time.count() << " s\n";

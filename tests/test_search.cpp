@@ -37,17 +37,18 @@ void check_same_score(const std::string& name, const Board<Brandubh>& board,
 void check_move_is_best(const std::string& name, const Board<Brandubh>& board,
                         int depth) {
     const double expected = minimax(board, depth);
-    const Board<Brandubh> after = play(board, best_move(board, depth));
-    const double got = minimax(after, depth - 1);
-    report(name, got == expected,
+    const SearchResult best = find_best(board, depth);
+    const double got = minimax(play(board, best.move), depth - 1);
+    report(name, got == expected && best.score == expected,
            "the best score is " + std::to_string(expected) +
-               ", the chosen move gives " + std::to_string(got));
+               ", the chosen move gives " + std::to_string(got) +
+               ", find_best says " + std::to_string(best.score));
 }
 
-// best_move must reach a position with this result straight away.
+// find_best must reach a position with this result straight away.
 void check_wins_now(const std::string& name, const Board<Brandubh>& board,
                     int depth, Result expected) {
-    const Board<Brandubh> after = play(board, best_move(board, depth));
+    const Board<Brandubh> after = play(board, find_best(board, depth).move);
     report(name, result(after) == expected, "it played:\n" + print(after));
 }
 
@@ -110,7 +111,7 @@ int main() {
 
     // The chosen move must be worth as much as the position itself. Two moves
     // can be equally good, so this compares scores and not moves.
-    std::cout << "best_move\n";
+    std::cout << "find_best\n";
     for (int depth = 1; depth <= 4; depth++) {
         const std::string suffix = ", depth " + std::to_string(depth);
         check_move_is_best("start" + suffix, start, depth);
@@ -128,7 +129,7 @@ int main() {
     }
 
     // After the attackers' move, the king must not be able to win at once.
-    const auto blocked = play(block, best_move(block, 2));
+    const auto blocked = play(block, find_best(block, 2).move);
     report("attackers stop an escape, depth 2", minimax(blocked, 1) > -WIN,
            "it played:\n" + print(blocked));
 

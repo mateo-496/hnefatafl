@@ -2,9 +2,10 @@
 #include <iostream>
 #include <random>
 #include <string>
-#include <vector>
 
 #include "game.hpp"
+#include "progress.hpp"
+#include "random_move.hpp"
 #include "search.hpp"
 
 using B = Board<Brandubh>;
@@ -13,24 +14,22 @@ using B = Board<Brandubh>;
 
 auto random_player(std::mt19937& rng) {
     return [&rng](const B& board) {
-        const std::vector<Move> moves = legal_moves(board);
-        std::uniform_int_distribution<std::size_t> pick(0, moves.size() - 1);
-        return moves[pick(rng)];
+        return random_move(board, rng);
     };
 }
 
 auto minimax_player(int depth) {
     return [depth](const B& board) {
         // minimax has no use for alpha and beta, so they are ignored.
-        return best_move(board, depth, [](const B& b, int d, double, double) {
-            return minimax(b, d);
-        });
+        return find_best(board, depth, [](const B& b, int d, double, double) {
+                   return minimax(b, d);
+               }).move;
     };
 }
 
 auto alphabeta_player(int depth) {
     return [depth](const B& board) {
-        return best_move(board, depth, alphabeta<Brandubh>);
+        return find_best(board, depth).move;
     };
 }
 
@@ -61,7 +60,7 @@ void match(const std::string& name, Attacker attacker, Defender defender,
         moves += game.history.size();
         progress(i + 1, games);
     }
-    std::cerr << "\r" << std::string(60, ' ') << "\r";
+    clear_progress();
 
     const std::chrono::duration<double> time =
         std::chrono::steady_clock::now() - begin;
@@ -71,8 +70,6 @@ void match(const std::string& name, Attacker attacker, Defender defender,
               << time.count() << " s" << std::endl;
 }
 
-// ./match           100 games per match, alphabeta depths 1 to 3
-// ./match 200 4     200 games per match, alphabeta depths 1 to 4
 int main(int argc, char** argv) {
     const int games = argc > 1 ? std::stoi(argv[1]) : 100;
     const int max_depth = argc > 2 ? std::stoi(argv[2]) : 3;
