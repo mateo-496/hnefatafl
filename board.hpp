@@ -29,6 +29,10 @@ struct Board {
             || i == index(N-1, 0) || i == index(N-1, N-1);
     }
 
+    bool is_hostile(int i) const {
+        return cells[i] == Cell::Empty && (is_throne(i) || is_corner(i));
+    }
+
     std::array<Cell, CELLS> cells;
     Board() { 
         cells.fill(Cell::Wall);
