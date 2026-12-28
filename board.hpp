@@ -58,18 +58,17 @@ inline char to_char(Cell cell) {
     throw std::logic_error("invalid cell");
 }
 
-Cell to_cell(char ch) {
+inline Cell to_cell(char ch) {
     switch (ch) {
         case '.': return Cell::Empty;
         case 'A': return Cell::Attacker;
         case 'D': return Cell::Defender;
         case 'K': return Cell::King;
-        case 'W': return Cell::Wall;
     }
     throw std::invalid_argument(std::string("unknown piece: ") + ch);
 }
 
-bool belongs_to(Cell cell, Side side) {
+inline bool belongs_to(Cell cell, Side side) {
     return (side == Side::Attackers && cell == Cell::Attacker) 
            || (side == Side::Defenders && (cell == Cell::Defender || cell == Cell::King));
 }
@@ -112,6 +111,8 @@ Board<V> parse(std::string_view text) {
         board.turn = Side::Attackers;
     } else if (text[pos] == 'D') {
         board.turn = Side::Defenders;
-    } 
+    } else {
+    throw std::invalid_argument("side to move must be A or D");
+    }
     return board;
 }

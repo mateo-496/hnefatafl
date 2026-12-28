@@ -1,0 +1,26 @@
+# From the project folder:
+#   make -C tests          build and run every test
+#   make -C tests play     run only test_play.cpp (same for the others)
+#   make -C tests clean    delete the compiled tests
+
+CXX      ?= g++
+CXXFLAGS := -std=c++20 -Wall -Wextra -I..
+DEBUG    := -g -fsanitize=address,undefined
+TESTS    := board moves play game evaluate search perft
+
+.PHONY: all clean $(TESTS)
+all: $(TESTS)
+
+$(TESTS): %: build/test_%
+	@echo "== $@"
+	@./$<
+
+# These two do a lot of work, so they are optimised instead of sanitized.
+build/test_search build/test_perft: DEBUG := -O3
+
+build/test_%: test_%.cpp $(wildcard ../*.hpp)
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(DEBUG) $< -o $@
+
+clean:
+	rm -rf build

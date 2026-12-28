@@ -13,11 +13,10 @@ inline Result loss_for(Side side) {
     return side == Side::Attackers ? Result::DefendersWin : Result::AttackersWin;
 }
 
-// A board plus its past, which is needed for the repetition rule.
 template <class V>
 struct Game {
     Board<V> board = parse<V>(V::START);
-    std::vector<Board<V>> history;  // every position before this one
+    std::vector<Board<V>> history;
 
     void play_move(Move move) {
         const auto moves = legal_moves(board);
@@ -30,8 +29,6 @@ struct Game {
         board = play(board, move);
     }
 
-    // How many times this position has occurred, now included. Board's ==
-    // also compares the side to move.
     int repetitions() const {
         return 1 + static_cast<int>(
                        std::count(history.begin(), history.end(), board));

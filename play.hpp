@@ -43,6 +43,11 @@ Board<V> play(Board<V> board, Move move) {
             (belongs_to(board.cells[move.to + 2 * dir], board.turn) || board.is_hostile(move.to + 2 * dir))) {
             board.cells[move.to + dir] = Cell::Empty;
         }
+        if (board.turn == Side::Attackers
+            && board.cells[move.to + dir] == Cell::King
+            && king_captured(board, move.to + dir, dir)) {
+            board.cells[move.to + dir] = Cell::Empty;
+        }
     }
     board.turn = (board.turn == Side::Attackers) ? Side::Defenders : Side::Attackers;
     return board;
