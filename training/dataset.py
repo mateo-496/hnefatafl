@@ -1,15 +1,3 @@
-"""Reads the positions written by tools/generate.cpp.
-
-    from dataset import load, split_by_game
-
-Each position becomes three planes of 0s and 1s: attackers, defenders, king.
-Flattened, square (row, col) of a plane is input
-
-    plane * n * n + row * n + col        (n = 7 for Brandubh)
-
-The C++ code must use the same order.
-"""
-
 import math
 
 import numpy as np

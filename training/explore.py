@@ -1,8 +1,3 @@
-"""Looks at a data file before training on it.
-
-    python training/explore.py data/v2_d4.txt
-"""
-
 import sys
 
 import numpy as np
