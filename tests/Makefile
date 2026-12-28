@@ -4,7 +4,7 @@
 #   make -C tests clean    delete the compiled tests
 
 CXX      ?= g++
-CXXFLAGS := -std=c++20 -Wall -Wextra -I..
+CXXFLAGS := -std=c++20 -Wall -Wextra -I../engine
 DEBUG    := -g -fsanitize=address,undefined
 TESTS    := board moves play game evaluate search order perft
 
@@ -18,7 +18,7 @@ $(TESTS): %: build/test_%
 # These do a lot of work, so they are optimised instead of sanitized.
 build/test_search build/test_order build/test_perft: DEBUG := -O3
 
-build/test_%: test_%.cpp $(wildcard ../*.hpp)
+build/test_%: test_%.cpp $(wildcard ../engine/*.hpp)
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(DEBUG) $< -o $@
 
