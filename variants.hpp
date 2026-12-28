@@ -5,8 +5,12 @@
 // One struct per variant: everything that differs between games goes here.
 // Add rule settings (throne, king capture, ...) as you implement each rule.
 
+// What happens when a position occurs for the third time.
+enum class Repetition { MoverLoses, DefendersLose };
+
 struct Brandubh {
     static constexpr int N = 7;
+    static constexpr Repetition REPETITION = Repetition::MoverLoses;
     static constexpr std::string_view START =
         "...A...\n"
         "...A...\n"
@@ -20,6 +24,7 @@ struct Brandubh {
 
 struct Copenhagen {
     static constexpr int N = 11;
+    static constexpr Repetition REPETITION = Repetition::DefendersLose;
     static constexpr std::string_view START =
         "...AAAAA...\n"
         ".....A.....\n"
