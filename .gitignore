@@ -1,7 +1,6 @@
 __pycache__
 
 tests/build
-networks
 build
 data 
 runs
