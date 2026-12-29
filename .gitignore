@@ -1,7 +1,8 @@
 __pycache__
 
-tafl
-
 tests/build
+networks
 build
 data 
+
+*.zip

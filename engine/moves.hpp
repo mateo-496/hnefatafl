@@ -10,6 +10,7 @@ struct Move {
 template <class V>
 std::vector<Move> legal_moves(const Board<V>& board) {
     std::vector<Move> moves;
+    moves.reserve(64);  // one request for memory instead of several
 
     for (int from = 0; from < Board<V>::CELLS; from++) {
         if (!belongs_to(board.cells[from], board.turn)) continue;

@@ -1,4 +1,5 @@
-// C++ and Python must give the same answers. Run training/export.py first.
+// Python, evaluate_network and FastNetwork must give the same answers.
+// Run training/export.py first.
 
 #include <cmath>
 #include <fstream>
@@ -34,9 +35,10 @@ int main() {
     }
 
     const Network network = load_network("../data/network.txt");
+    const FastNetwork<Brandubh> fast(network);
     std::string squares;
     char turn;
-    double expected, worst = 0;
+    double expected, worst = 0, worst_fast = 0;
     int positions = 0;
     while (file >> squares >> turn >> expected) {
         const auto board = read_board(squares, turn);
@@ -46,10 +48,14 @@ int main() {
             std::cout << "first difference: " << squares << ' ' << turn
                       << "  Python " << expected << ", C++ " << got << '\n';
         worst = std::max(worst, gap);
+        worst_fast = std::max(worst_fast, std::abs(fast.evaluate(board) - got));
         positions++;
     }
     const bool ok = positions > 0 && worst <= 1e-3;
     std::cout << (ok ? "ok    " : "FAIL  ") << positions
               << " positions, largest difference " << worst << '\n';
-    return ok ? 0 : 1;
+    const bool fast_ok = positions > 0 && worst_fast <= 1e-3;
+    std::cout << (fast_ok ? "ok    " : "FAIL  ")
+              << "FastNetwork, largest difference " << worst_fast << '\n';
+    return ok && fast_ok ? 0 : 1;
 }
