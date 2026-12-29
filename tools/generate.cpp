@@ -35,6 +35,7 @@
 #include "random_move.hpp"
 #include "search.hpp"
 #include "variants.hpp"
+#include "nnue.hpp"
 
 using Variant = Brandubh;
 
@@ -60,9 +61,9 @@ void write_sample(std::ostream& out, int game_id, const Sample<V>& sample,
 }
 
 // Returns the number of positions written, 0 if the game was too long.
-template <class V>
+template <class V, class Eval>
 std::size_t play_one_game(std::ostream& out, int game_id, int depth,
-                          std::mt19937& rng) {
+                          std::mt19937& rng, Eval eval) {
     Game<V> game;
     for (int i = 0; i < RANDOM_MOVES && game.status() == Result::Ongoing; i++)
         game.play_move(random_move(game.board, rng));
@@ -70,10 +71,10 @@ std::size_t play_one_game(std::ostream& out, int game_id, int depth,
     std::vector<Sample<V>> samples;
     while (game.status() == Result::Ongoing) {
         if (game.history.size() >= MAX_MOVES) return 0;
-        const SearchResult best = find_best(game.board, depth);
+        const SearchResult best = find_best(game.board, depth, eval);
         // The score belongs to the board, whatever happened before it.
         samples.push_back({game.board, best.score});
-        game.play_move(avoid_going_back(game, best.move, depth));
+        game.play_move(avoid_going_back(game, best.move, depth, eval));
     }
 
     // Only now do we know who won.
@@ -95,11 +96,13 @@ int first_free_game(const std::string& path) {
 
 int main(int argc, char** argv) {
     bool append = false, overwrite = false;
+    std::string network_path = "";
     std::vector<std::string> args;  // everything that is not a flag
     for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
         if (arg == "--append") append = true;
         else if (arg == "--overwrite") overwrite = true;
+        else if (arg == "--network" && i + 1 < argc) network_path = argv[++i];
         else args.push_back(arg);
     }
 
@@ -141,37 +144,47 @@ int main(int argc, char** argv) {
     int too_long = 0;
     std::size_t positions = 0;
 
-    auto worker = [&] {
-        while (true) {
-            // 1. Take the next game, or stop if there are none left.
-            const int id = next_game++;
-            if (id >= end_game) return;
+    auto run = [&](auto eval) {
+        auto worker = [&] {
+            while (true) {
+                // 1. Take the next game, or stop if there are none left.
+                const int id = next_game++;
+                if (id >= end_game) return;
 
-            // 2. A generator for this game only, so that game 57 is always
-            //    the same, however many threads there are.
-            std::seed_seq seeds{seed, static_cast<unsigned>(id)};
-            std::mt19937 rng(seeds);
+                // 2. A generator for this game only, so that game 57 is always
+                //    the same, however many threads there are.
+                std::seed_seq seeds{seed, static_cast<unsigned>(id)};
+                std::mt19937 rng(seeds);
 
-            // 3. Play without holding the lock. This is the slow part.
-            std::ostringstream text;
-            const std::size_t count =
-                play_one_game<Variant>(text, id, depth, rng);
+                // 3. Play without holding the lock. This is the slow part.
+                std::ostringstream text;
+                const std::size_t count =
+                    play_one_game<Variant>(text, id, depth, rng, eval);
 
-            // 4. One thread at a time from here to the closing brace.
-            const std::lock_guard lock(mutex);
-            out << text.str();
-            positions += count;
-            if (count == 0) too_long++;
-            done++;
-            if (!path.empty())
-                progress(done, games, std::to_string(positions) + " positions");
-        }
-    };
-
-    {
+                // 4. One thread at a time from here to the closing brace.
+                const std::lock_guard lock(mutex);
+                out << text.str();
+                positions += count;
+                if (count == 0) too_long++;
+                done++;
+                if (!path.empty())
+                    progress(done, games, std::to_string(positions) + " positions");
+            }
+        };
         std::vector<std::jthread> pool;
         for (int i = 0; i < threads; i++) pool.emplace_back(worker);
-    }  // waits here until every thread has finished
+    };
+
+    if (network_path.empty()) {
+        run(DefaultEval{});
+    } else {
+        const Network weights = load_network(network_path);
+        const FastNetwork<Variant> network(weights);
+        run([&](const Board<Variant>& board) {
+            return weights.K * network.evaluate(board) + weights.b;
+        });
+    }
+
 
     if (!path.empty())
         std::cerr << '\n' << too_long << " games not saved (too long)\n";

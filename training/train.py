@@ -3,6 +3,7 @@
     python training/train.py student data/v2_d4.txt
     python training/train.py student data/v2_d4.txt --hidden 128 32
     python training/train.py teacher data/v2_d4.txt --channels 64 --blocks 6
+    python training/train.py student data/v2_d4.txt --teacher data/teacher_128x8.pt
     python training/train.py --help
 
 Several data files can be given one after the other.
@@ -51,6 +52,10 @@ def read_options():
     learning = parser.add_argument_group("learning")
     learning.add_argument("--lam", type=float, default=0.8,
                           help="1: learn the score only, 0: the winner only")
+    learning.add_argument("--teacher", help="student: also learn the answers of "
+                                            "this model, trained on the same data")
+    learning.add_argument("--teacher-weight", type=float, default=0.7,
+                          help="1: learn from the teacher only")
     learning.add_argument("--epochs", type=int, help="student 150, teacher 40")
     learning.add_argument("--batch-size", type=int, help="1024 for both")
     learning.add_argument("--lr", type=float, help="student 0.005, teacher 0.001")
@@ -81,7 +86,8 @@ def make_model(options, n):
     """The model, the name of its file, and what is needed to build it again."""
     if options.kind == "student":
         layers = [3 * n * n + 1, *options.hidden, 1]
-        name = "student_" + "_".join(map(str, options.hidden))
+        name = "taught_" if options.teacher else "student_"
+        name += "_".join(map(str, options.hidden))
         return Model(layers), name, {"layers": layers}
     size = {"n": n, "channels": options.channels, "blocks": options.blocks}
     return Teacher(**size), f"teacher_{options.channels}x{options.blocks}", size
@@ -149,6 +155,25 @@ def linear_prediction(planes, side, target, val_planes, val_side):
     return inputs(val_planes, val_side) @ w
 
 
+@torch.no_grad()
+def teacher_answers(path, planes, side):
+    """The teacher's chances of winning, averaged over the 8 symmetries."""
+    saved = torch.load(path, map_location=device)
+    teacher = Teacher(saved["n"], saved["channels"], saved["blocks"]).to(device)
+    teacher.load_state_dict(saved["model"])
+    teacher.eval()
+
+    total = torch.zeros(len(side), device=device)
+    for mirrored in (planes, planes.flip(3)):
+        for k in range(4):
+            boards = torch.rot90(mirrored, k, dims=(2, 3))
+            total += torch.cat([
+                torch.sigmoid(teacher(some.float(), who.float()))
+                for some, who in zip(boards.split(8192), side.split(8192))
+            ])
+    return total / 8
+
+
 def train(options):
     torch.manual_seed(options.seed)
     data = load_all(options.data)
@@ -176,14 +201,26 @@ def train(options):
     on_train = Judge(planes[sample], side[sample], target[sample], average)
     on_val = Judge(val_planes, val_side, val_target, average)
 
-    count = sum(p.numel() for p in model.parameters())
     linear = linear_prediction(planes, side, target, val_planes, val_side)
+
+    # From here on, target is what the model learns. The measurements above keep
+    # the real targets, so a taught student compares with an untaught one.
+    if options.teacher:
+        w = options.teacher_weight
+        target = w * teacher_answers(options.teacher, planes, side) + (1 - w) * target
+        teacher_learned = on_val.learned(
+            teacher_answers(options.teacher, val_planes, val_side))
+
+    count = sum(p.numel() for p in model.parameters())
     print(f"{options.kind}: {count:,} parameters, on {device}")
     print(f"{len(target):,} training positions, {len(val_target):,} validation")
     print(f"K = {K:.1f}, b = {b:.1f}, lam = {options.lam}")
     print(f"{options.epochs} epochs of {steps_per_epoch} steps, "
           f"batch size {options.batch_size}, lr {options.lr}")
-    print(f"to beat: a single layer has learned {on_val.learned(linear):.1%}\n")
+    print(f"to beat: a single layer has learned {on_val.learned(linear):.1%}")
+    if options.teacher:
+        print(f"the teacher has learned {teacher_learned:.1%}, weight {w}")
+    print()
     print("epoch   train     val    average gap")
 
     best, best_epoch = -float("inf"), 0

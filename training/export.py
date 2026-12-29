@@ -1,3 +1,5 @@
+import sys
+
 import torch
 
 from dataset import decode, load, split_by_game
@@ -33,9 +35,14 @@ def export_test(path, data_path, output, count=200):
             print(decode(board), "A" if s == 1 else "D", answer, file=file)
 
 if __name__ == "__main__":
-    MODEL = "data/model.pt"
-    DATA = "data/v2_d4.txt"
+    if len(sys.argv) not in (3, 5):
+        raise SystemExit("usage: export.py student.pt network.txt [games.txt network_test.txt]")
 
-    export(MODEL, "data/network.txt")
-    export_test(MODEL, DATA, "data/network_test.txt")
-    print("written: data/network.txt and data/network_test.txt")
+    student, network = sys.argv[1:3]
+    export(student, network)
+    print("exported", student, "to", network)
+
+    if len(sys.argv) == 5:
+        games, test = sys.argv[3:5]
+        export_test(student, games, test)
+        print("test positions in", test)

@@ -4,5 +4,6 @@ tests/build
 networks
 build
 data 
+runs
 
 *.zip
