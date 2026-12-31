@@ -6,7 +6,7 @@
 CXX      ?= g++
 CXXFLAGS := -std=c++20 -Wall -Wextra -I../engine
 DEBUG    := -g -fsanitize=address,undefined
-TESTS    := board moves play game evaluate search order nnue perft
+TESTS    := board moves play game evaluate search order nnue perft copenhagen
 
 .PHONY: all clean $(TESTS)
 all: $(TESTS)

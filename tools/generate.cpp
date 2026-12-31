@@ -5,6 +5,10 @@
 //   ./build/generate data/positions.txt 1000 4 7 8
 //                                                 depth 4, seed 7, 8 threads
 //
+// Anywhere on the line:
+//   --variant copenhagen     brandubh if you don't say
+//   --network FILE           play with this network instead of evaluate
+//
 // If the file already exists, say what to do with it, anywhere on the line:
 //   --append       keep it and add new games at the end
 //   --overwrite    start again from nothing
@@ -36,8 +40,6 @@
 #include "search.hpp"
 #include "variants.hpp"
 #include "nnue.hpp"
-
-using Variant = Brandubh;
 
 constexpr int RANDOM_MOVES = 6;  // makes every game different
 constexpr int MAX_MOVES = 200;
@@ -97,12 +99,14 @@ int first_free_game(const std::string& path) {
 int main(int argc, char** argv) {
     bool append = false, overwrite = false;
     std::string network_path = "";
+    std::string variant_name = "brandubh";
     std::vector<std::string> args;  // everything that is not a flag
     for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
         if (arg == "--append") append = true;
         else if (arg == "--overwrite") overwrite = true;
         else if (arg == "--network" && i + 1 < argc) network_path = argv[++i];
+        else if (arg == "--variant" && i + 1 < argc) variant_name = argv[++i];
         else args.push_back(arg);
     }
 
@@ -114,6 +118,13 @@ int main(int argc, char** argv) {
                             ? std::stoi(args[4])
                             : std::max(1u, std::thread::hardware_concurrency());
 
+    // Before touching any file: a wrong name stops here.
+    try {
+        with_variant(variant_name, [](auto) {});
+    } catch (const std::invalid_argument& problem) {
+        std::cerr << problem.what() << '\n';
+        return 1;
+    }
     if (append && overwrite) {
         std::cerr << "choose either --append or --overwrite\n";
         return 1;
@@ -144,47 +155,50 @@ int main(int argc, char** argv) {
     int too_long = 0;
     std::size_t positions = 0;
 
-    auto run = [&](auto eval) {
-        auto worker = [&] {
-            while (true) {
-                // 1. Take the next game, or stop if there are none left.
-                const int id = next_game++;
-                if (id >= end_game) return;
+    with_variant(variant_name, [&](auto variant) {
+        using Variant = decltype(variant);
 
-                // 2. A generator for this game only, so that game 57 is always
-                //    the same, however many threads there are.
-                std::seed_seq seeds{seed, static_cast<unsigned>(id)};
-                std::mt19937 rng(seeds);
+        auto run = [&](auto eval) {
+            auto worker = [&] {
+                while (true) {
+                    // 1. Take the next game, or stop if there are none left.
+                    const int id = next_game++;
+                    if (id >= end_game) return;
 
-                // 3. Play without holding the lock. This is the slow part.
-                std::ostringstream text;
-                const std::size_t count =
-                    play_one_game<Variant>(text, id, depth, rng, eval);
+                    // 2. A generator for this game only, so that game 57 is always
+                    //    the same, however many threads there are.
+                    std::seed_seq seeds{seed, static_cast<unsigned>(id)};
+                    std::mt19937 rng(seeds);
 
-                // 4. One thread at a time from here to the closing brace.
-                const std::lock_guard lock(mutex);
-                out << text.str();
-                positions += count;
-                if (count == 0) too_long++;
-                done++;
-                if (!path.empty())
-                    progress(done, games, std::to_string(positions) + " positions");
-            }
+                    // 3. Play without holding the lock. This is the slow part.
+                    std::ostringstream text;
+                    const std::size_t count =
+                        play_one_game<Variant>(text, id, depth, rng, eval);
+
+                    // 4. One thread at a time from here to the closing brace.
+                    const std::lock_guard lock(mutex);
+                    out << text.str();
+                    positions += count;
+                    if (count == 0) too_long++;
+                    done++;
+                    if (!path.empty())
+                        progress(done, games, std::to_string(positions) + " positions");
+                }
+            };
+            std::vector<std::jthread> pool;
+            for (int i = 0; i < threads; i++) pool.emplace_back(worker);
         };
-        std::vector<std::jthread> pool;
-        for (int i = 0; i < threads; i++) pool.emplace_back(worker);
-    };
 
-    if (network_path.empty()) {
-        run(DefaultEval{});
-    } else {
-        const Network weights = load_network(network_path);
-        const FastNetwork<Variant> network(weights);
-        run([&](const Board<Variant>& board) {
-            return weights.K * network.evaluate(board) + weights.b;
-        });
-    }
-
+        if (network_path.empty()) {
+            run(DefaultEval{});
+        } else {
+            const Network weights = load_network(network_path);
+            const FastNetwork<Variant> network(weights);
+            run([&](const Board<Variant>& board) {
+                return weights.K * network.evaluate(board) + weights.b;
+            });
+        }
+    });
 
     if (!path.empty())
         std::cerr << '\n' << too_long << " games not saved (too long)\n";

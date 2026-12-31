@@ -1,16 +1,32 @@
 """Generate, train, export, match, and again.
 
-    python training/loop.py 5        plays 5 more rounds
+    python training/loop.py 5                         5 more rounds of Brandubh
+    python training/loop.py 5 --variant copenhagen    the same on 11x11
+
+Each variant has its own folder in runs/, with its own best network and history.
 """
 
+import argparse
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 
-RUN = Path("runs/brandubh")
+# The first network of each variant.
+STARTS = {
+    "brandubh": "networks/h64.txt",
+    "copenhagen": "networks/copenhagen/h64.txt",
+}
+
+parser = argparse.ArgumentParser(description="Plays rounds of self-play.")
+parser.add_argument("rounds", type=int, nargs="?", default=1)
+parser.add_argument("--variant", choices=STARTS, default="brandubh")
+OPTIONS = parser.parse_args()
+
+VARIANT = OPTIONS.variant
+START = Path(STARTS[VARIANT])
+RUN = Path("runs") / VARIANT
 BEST = RUN / "best.txt"         # always a copy of the best network
-START = "networks/h64.txt"      # the first one
 
 GAMES = 10_000        # per round, 10_000 for real
 EPOCHS = 150         # 150 for real
@@ -49,7 +65,7 @@ def play_round(number):
     network = here / "network.txt"
 
     run(["build/generate", games, GAMES, DEPTH, number,
-         "--network", BEST, "--overwrite"])
+         "--variant", VARIANT, "--network", BEST, "--overwrite"])
 
     first = max(1, number - WINDOW + 1)
     data = [folder(n) / "games.txt" for n in range(first, number + 1)]
@@ -58,8 +74,10 @@ def play_round(number):
 
     run([sys.executable, "training/export.py", student, network])
 
-    score = read_score(run(["build/match", OPENINGS, DEPTH, network, BEST], read=True))
-    progress = read_score(run(["build/match", OPENINGS, DEPTH, network, START], read=True))
+    score = read_score(run(["build/match", OPENINGS, DEPTH, network, BEST,
+                            "--variant", VARIANT], read=True))
+    progress = read_score(run(["build/match", OPENINGS, DEPTH, network, START,
+                               "--variant", VARIANT], read=True))
     accepted = score >= ACCEPT
     if accepted:
         shutil.copy(network, BEST)
@@ -79,10 +97,11 @@ def next_round():
 
 
 if __name__ == "__main__":
-    rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+    if not START.exists():
+        raise SystemExit(f"train and export a first network to {START}")
     RUN.mkdir(parents=True, exist_ok=True)
     if not BEST.exists():
         shutil.copy(START, BEST)
     first = next_round()
-    for number in range(first, first + rounds):
+    for number in range(first, first + OPTIONS.rounds):
         play_round(number)

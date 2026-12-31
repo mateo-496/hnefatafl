@@ -1,4 +1,5 @@
 import sys
+from pathlib import Path
 
 import torch
 
@@ -14,6 +15,7 @@ def load_model(path):
 
 def export(path, output):
     saved, model = load_model(path)
+    Path(output).parent.mkdir(parents=True, exist_ok=True)
 
     with open(output, "w") as file:
         print(saved["K"], saved["b"], file=file)
@@ -25,6 +27,8 @@ def export(path, output):
 def export_test(path, data_path, output, count=200):
     _, model = load_model(path)
     _, val = split_by_game(load(data_path))
+    if 3 * val["planes"].shape[-1] ** 2 + 1 != model.layers[0].in_features:
+        raise SystemExit(f"{data_path} and {path} are not the same variant")
     planes, side = val["planes"][:count], val["side"][:count]
     with torch.no_grad():
         answers = model(torch.from_numpy(planes).float(),

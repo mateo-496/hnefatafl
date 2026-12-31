@@ -4,9 +4,12 @@
     python training/train.py student data/v2_d4.txt --hidden 128 32
     python training/train.py teacher data/v2_d4.txt --channels 64 --blocks 6
     python training/train.py student data/v2_d4.txt --teacher data/teacher_128x8.pt
+    python training/train.py student data/copenhagen/games.txt
     python training/train.py --help
 
-Several data files can be given one after the other.
+Several data files can be given one after the other, all of the same variant.
+The size of the board comes from the data: models of 7x7 are saved in data/,
+models of 11x11 in data/copenhagen/.
 
 "learned" is the main number: 0% is no better than always giving the same
 answer, 100% is perfect. "val" is measured on games never used for training.
@@ -14,13 +17,14 @@ answer, 100% is perfect. "val" is measured on games never used for training.
 
 import argparse
 import math
+from pathlib import Path
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 from tqdm import tqdm
 
-from dataset import load, select, split_by_game
+from dataset import data_folder, load, select, split_by_game
 from explore import FORCED_WIN, fit_scale
 from model import Model
 from teacher import Teacher
@@ -78,8 +82,20 @@ def load_all(paths):
         part["games"] = part["games"] + first_free
         first_free = part["games"].max() + 1
         parts.append(part)
+    if len({part["planes"].shape[-1] for part in parts}) > 1:
+        raise SystemExit("these files are not all of the same variant")
     return {name: np.concatenate([part[name] for part in parts])
             for name in parts[0]}
+
+
+def check_winners(data):
+    """The scale of the scores can't be found if one side always wins."""
+    _, first = np.unique(data["games"], return_index=True)
+    rate = data["winner"][first].mean()
+    print(f"attackers win {rate:.1%} of {len(first):,} games")
+    if not 0.01 <= rate <= 0.99:
+        raise SystemExit("one side wins almost every game: there is nothing "
+                         "to learn from the winners. Generate other games.")
 
 
 def make_model(options, n):
@@ -159,6 +175,8 @@ def linear_prediction(planes, side, target, val_planes, val_side):
 def teacher_answers(path, planes, side):
     """The teacher's chances of winning, averaged over the 8 symmetries."""
     saved = torch.load(path, map_location=device)
+    if saved["n"] != planes.shape[-1]:
+        raise SystemExit(f"{path} was trained on another variant")
     teacher = Teacher(saved["n"], saved["channels"], saved["blocks"]).to(device)
     teacher.load_state_dict(saved["model"])
     teacher.eval()
@@ -177,6 +195,7 @@ def teacher_answers(path, planes, side):
 def train(options):
     torch.manual_seed(options.seed)
     data = load_all(options.data)
+    check_winners(data)
     train_data, val_data = split_by_game(data)
     quiet = select(train_data, np.abs(train_data["scores"]) < FORCED_WIN)
     K, b = fit_scale(quiet["scores"].astype(np.float64), quiet["winner"])
@@ -185,8 +204,10 @@ def train(options):
     planes, side, target = to_tensors(train_data, K, b, options.lam, device)
     val_planes, val_side, val_target = to_tensors(val_data, K, b, options.lam, device)
 
-    model, name, size = make_model(options, n=planes.shape[-1])
-    output_path = options.output or f"data/{name}.pt"
+    n = planes.shape[-1]
+    model, name, size = make_model(options, n)
+    output_path = Path(options.output or data_folder(n) / f"{name}.pt")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     model.to(device)
 
     steps_per_epoch = math.ceil(len(target) / options.batch_size)

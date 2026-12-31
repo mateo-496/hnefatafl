@@ -11,37 +11,32 @@
 #include "nnue.hpp"
 #include "variants.hpp"
 
-// "49 squares", 'A' or 'D' -> board
-Board<Brandubh> read_board(const std::string& squares, char turn) {
-    constexpr int N = Brandubh::N;
+// All the squares, 'A' or 'D' -> board
+template <class V>
+Board<V> read_board(const std::string& squares, char turn) {
+    constexpr int N = V::N;
     std::string text;
     for (int row = 0; row < N; row++)
         text += squares.substr(row * N, N) + '\n';
-    return parse<Brandubh>(text + turn + '\n');
+    return parse<V>(text + turn + '\n');
 }
 
-int main() {
-    const auto start = parse<Brandubh>(Brandubh::START);
-    const auto x = network_inputs(start);
-    const bool inputs_ok = x.size() == 148 && x[66] == 1 && x[122] == 1 &&
-                           std::accumulate(x.begin(), x.end(), 0.0f) == 14;
-    std::cout << (inputs_ok ? "ok    " : "FAIL  ") << "inputs of the start position\n";
-    if (!inputs_ok) return 1;
-
-    std::ifstream file("../data/network_test.txt");
+// Compares the files written by export.py. Without them, there is nothing to do.
+template <class V>
+bool compare(const std::string& name, const std::string& folder) {
+    std::ifstream file(folder + "network_test.txt");
     if (!file) {
-        std::cout << "skipped: run training/export.py to compare with Python\n";
-        return 0;
+        std::cout << "skipped " << name << ": no " << folder << "network_test.txt\n";
+        return true;
     }
-
-    const Network network = load_network("../data/network.txt");
-    const FastNetwork<Brandubh> fast(network);
+    const Network network = load_network(folder + "network.txt");
+    const FastNetwork<V> fast(network);
     std::string squares;
     char turn;
     double expected, worst = 0, worst_fast = 0;
     int positions = 0;
     while (file >> squares >> turn >> expected) {
-        const auto board = read_board(squares, turn);
+        const auto board = read_board<V>(squares, turn);
         const double got = evaluate_network(network, board);
         const double gap = std::abs(got - expected);
         if (gap > 1e-3 && worst <= 1e-3)
@@ -52,10 +47,33 @@ int main() {
         positions++;
     }
     const bool ok = positions > 0 && worst <= 1e-3;
-    std::cout << (ok ? "ok    " : "FAIL  ") << positions
+    std::cout << (ok ? "ok    " : "FAIL  ") << name << ": " << positions
               << " positions, largest difference " << worst << '\n';
     const bool fast_ok = positions > 0 && worst_fast <= 1e-3;
     std::cout << (fast_ok ? "ok    " : "FAIL  ")
-              << "FastNetwork, largest difference " << worst_fast << '\n';
-    return ok && fast_ok ? 0 : 1;
+              << name << ": FastNetwork, largest difference " << worst_fast << '\n';
+    return ok && fast_ok;
+}
+
+template <class V>
+bool check_start(const std::string& name) {
+    constexpr int SQUARES = V::N * V::N;
+    const auto start = parse<V>(V::START);
+    const auto x = network_inputs(start);
+    int pieces = 0;
+    for (const Cell cell : start.cells)
+        if (cell != Cell::Empty && cell != Cell::Wall) pieces++;
+    const int king = 2 * SQUARES + SQUARES / 2;  // third plane, in the centre
+    const bool ok = x.size() == 3 * SQUARES + 1 && x[king] == 1 &&
+                    std::accumulate(x.begin(), x.end(), 0.0f) == pieces + 1;
+    std::cout << (ok ? "ok    " : "FAIL  ") << name << ": inputs of the start position\n";
+    return ok;
+}
+
+int main() {
+    bool ok = check_start<Brandubh>("brandubh");
+    ok &= check_start<Copenhagen>("copenhagen");
+    ok &= compare<Brandubh>("brandubh", "../data/");
+    ok &= compare<Copenhagen>("copenhagen", "../data/copenhagen/");
+    return ok ? 0 : 1;
 }

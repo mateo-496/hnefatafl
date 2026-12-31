@@ -4,6 +4,8 @@
 //   ./build/match 200 20ms a.txt b.txt     both think 20 ms per move
 //   ./build/match 200 4    a.txt           a network against evaluate
 //
+// Add --variant copenhagen for the 11x11 game: brandubh if you don't say.
+//
 // The first number is the number of openings. Every opening is played twice,
 // so that each player attacks once and defends once.
 
@@ -27,7 +29,6 @@
 #include "search.hpp"
 #include "variants.hpp"
 
-using Variant = Brandubh;
 using Clock = std::chrono::steady_clock;
 
 constexpr int RANDOM_MOVES = 4;
@@ -116,7 +117,7 @@ double play_out(Game<V> game, Limit limit, AttackerEval attacker,
     return game.status() == Result::AttackersWin ? 1 : 0;
 }
 
-template <class EvalA, class EvalB>
+template <class Variant, class EvalA, class EvalB>
 void compare(const std::string& name_a, EvalA a, const std::string& name_b,
              EvalB b, int openings, Limit limit) {
     std::atomic<int> next = 0;
@@ -178,7 +179,7 @@ void compare(const std::string& name_a, EvalA a, const std::string& name_b,
               << 200 * error << ")" << std::endl;
 }
 
-template <int H1, class Function>
+template <class Variant, int H1, class Function>
 bool try_size(const Network& weights, Function function) {
     if (weights.layers[0].outputs != H1) return false;
     const FastNetwork<Variant, H1> network(weights);
@@ -189,34 +190,49 @@ bool try_size(const Network& weights, Function function) {
 
 // Loads a network and calls function(evaluation). Without a path, uses
 // evaluate. FastNetwork needs its size when compiling, so list them here.
-template <class Function>
+template <class Variant, class Function>
 void with_player(const std::string& path, Function function) {
     if (path.empty()) return function(DefaultEval{});
     const Network weights = load_network(path);
-    if (try_size<64>(weights, function) || try_size<128>(weights, function) ||
-        try_size<256>(weights, function))
+    if (try_size<Variant, 64>(weights, function) || try_size<Variant, 128>(weights, function) ||
+        try_size<Variant, 256>(weights, function))
         return;
     throw std::runtime_error(path + ": add its size to with_player");
 }
 
 int main(int argc, char** argv) {
-    if (argc < 4) {
+    std::string variant_name = "brandubh";
+    std::vector<std::string> args;  // everything that is not a flag
+    for (int i = 1; i < argc; i++) {
+        const std::string arg = argv[i];
+        if (arg == "--variant" && i + 1 < argc) variant_name = argv[++i];
+        else args.push_back(arg);
+    }
+    if (args.size() < 3) {
         std::cerr << "usage: match openings (depth or time, like 4 or 20ms) "
-                     "network [other network]\n";
+                     "network [other network] [--variant copenhagen]\n";
         return 1;
     }
-    const int openings = std::stoi(argv[1]);
-    const std::string limit_text = argv[2];
-    const std::string path_a = argv[3], path_b = argc > 4 ? argv[4] : "";
+    const int openings = std::stoi(args[0]);
+    const std::string limit_text = args[1];
+    const std::string path_a = args[2], path_b = args.size() > 3 ? args[3] : "";
 
     Limit limit;
     if (limit_text.ends_with("ms")) limit.ms = std::stod(limit_text);
     else limit.depth = std::stoi(limit_text);
 
-    with_player(path_a, [&](auto a) {
-        with_player(path_b, [&](auto b) {
-            compare(path_a, a, path_b.empty() ? "evaluate" : path_b, b,
-                    openings, limit);
+    try {
+        with_variant(variant_name, [&](auto variant) {
+            using Variant = decltype(variant);
+            with_player<Variant>(path_a, [&](auto a) {
+                with_player<Variant>(path_b, [&](auto b) {
+                    compare<Variant>(path_a, a, path_b.empty() ? "evaluate" : path_b,
+                                     b, openings, limit);
+                });
+            });
         });
-    });
+    } catch (const std::exception& problem) {
+        std::cerr << problem.what() << '\n';
+        return 1;
+    }
 }

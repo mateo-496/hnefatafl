@@ -1,3 +1,8 @@
+"""Compares a trained student with simpler predictions.
+
+    python training/evaluate.py data/v2_d4.txt data/student_64_32.pt
+"""
+
 import sys
 
 import numpy as np
@@ -10,11 +15,13 @@ from train import to_tensors
 
 LAM = 0.8   # the same as in training
 
-data = load(sys.argv[1] if len(sys.argv) > 1 else "data/v2_d4.txt")
+if len(sys.argv) != 3:
+    raise SystemExit("usage: evaluate.py games.txt student.pt")
+data = load(sys.argv[1])
 train, val = split_by_game(data)
 
-saved = torch.load("data/model.pt", map_location="cpu")
-model = Model([148, 64, 32, 1])
+saved = torch.load(sys.argv[2], map_location="cpu")
+model = Model(saved["layers"])
 model.load_state_dict(saved["model"])
 model.eval()
 
@@ -22,7 +29,7 @@ def tensors(part):
     planes, side, y = to_tensors(part, saved["K"], saved["b"], LAM, "cpu")
     return planes.float(), side.float(), y
 
-def inputs(planes, side):   # the 148 inputs, plus a constant
+def inputs(planes, side):   # every input, plus a constant
     return torch.cat([planes.flatten(1), side[:, None], torch.ones(len(side), 1)], 1)
 
 planes, side, y = tensors(train)
