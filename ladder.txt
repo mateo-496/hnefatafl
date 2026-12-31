@@ -1,0 +1,17 @@
+# The versions of the engine, oldest first, for ./build/ladder.
+#
+#   search | evaluation | name | what is new in it
+#
+# search:      minimax, alphabeta (skips useless moves) or full (also remembers positions)
+# evaluation:  simple (pieces and the king's distance), formula, or a network file
+#
+# To add a network, add a line at the end.
+
+minimax   | simple                   | Minimax         | Tries every move and counts pieces
+alphabeta | simple                   | Alpha-beta      | Skips moves that can't change the answer
+full      | simple                   | Position memory | Remembers positions and tries good moves first
+full      | formula                  | Better formula  | Also looks at how freely the king can move
+full      | networks/h64.txt         | First network   | A neural network replaces the formula
+full      | networks/self_play_1.txt | Self-play 1     | Learned from 10,000 games of the first network
+full      | networks/self_play_2.txt | Self-play 2     | Learned from the games of self-play 1 too
+full      | networks/self_play_3.txt | Self-play 3     | One more round
