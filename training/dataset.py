@@ -60,7 +60,7 @@ def load(path) -> dict[str, np.ndarray]:
         "planes": encode_all(boards),
         "side": (np.array(sides) == "A").astype(np.uint8),
         "scores": np.array(scores, dtype=np.float32),
-        "winner": np.array(winners, dtype=np.uint8),
+        "winner": np.array(winners, dtype=np.float32),
     }
 
 

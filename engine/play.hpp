@@ -111,9 +111,9 @@ bool king_captured(const Board<V>& board, int king, int dir, int arriving = -1) 
     if (V::KING_CAPTORS == 4 || board.is_throne(king)) {
         for (int d : board.DIRS) {
             const int side = king + d;
-            const bool closed = board.cells[side] == Cell::Attacker
+            const bool closed = side == arriving
                              || board.is_throne(side)
-                             || side == arriving;
+                             || board.cells[side] == Cell::Attacker;
             if (!closed) return false;
         }
         return true;

@@ -7,6 +7,8 @@
 //
 // Anywhere on the line:
 //   --variant copenhagen     brandubh if you don't say
+//   --defender-depth 2       the defenders search less than the attackers, for
+//                            a variant where they win too often
 //   --network FILE           play with this network instead of evaluate
 //
 // If the file already exists, say what to do with it, anywhere on the line:
@@ -43,6 +45,7 @@
 
 constexpr int RANDOM_MOVES = 6;  // makes every game different
 constexpr int MAX_MOVES = 200;
+constexpr double MISTAKES = 0.1; 
 
 template <class V>
 struct Sample {
@@ -52,7 +55,7 @@ struct Sample {
 
 template <class V>
 void write_sample(std::ostream& out, int game_id, const Sample<V>& sample,
-                  int winner) {
+                  double winner) {
     const Board<V>& board = sample.board;
     out << game_id << ' ';
     for (int r = 0; r < board.N; r++)
@@ -64,23 +67,30 @@ void write_sample(std::ostream& out, int game_id, const Sample<V>& sample,
 
 // Returns the number of positions written, 0 if the game was too long.
 template <class V, class Eval>
-std::size_t play_one_game(std::ostream& out, int game_id, int depth,
-                          std::mt19937& rng, Eval eval) {
+std::size_t play_one_game(std::ostream& out, int game_id, int attacker_depth,
+                          int defender_depth, std::mt19937& rng, Eval eval) {
     Game<V> game;
     for (int i = 0; i < RANDOM_MOVES && game.status() == Result::Ongoing; i++)
         game.play_move(random_move(game.board, rng));
 
     std::vector<Sample<V>> samples;
     while (game.status() == Result::Ongoing) {
-        if (game.history.size() >= MAX_MOVES) return 0;
+        if (game.history.size() >= MAX_MOVES) break;
+        const int depth = game.board.turn == Side::Attackers ? attacker_depth
+                                                             : defender_depth;
         const SearchResult best = find_best(game.board, depth, eval);
         // The score belongs to the board, whatever happened before it.
         samples.push_back({game.board, best.score});
-        game.play_move(avoid_going_back(game, best.move, depth, eval));
+        if (std::uniform_real_distribution<>(0, 1)(rng) < MISTAKES)
+            game.play_move(random_move(game.board, rng));
+        else
+            game.play_move(avoid_going_back(game, best.move, depth, eval));
     }
 
     // Only now do we know who won.
-    const int winner = game.status() == Result::AttackersWin ? 1 : 0;
+    const Result end = game.status();
+    const double winner = end == Result::AttackersWin ? 1 
+                        : end == Result::DefendersWin ? 0 : 0.5;
     for (const Sample<V>& sample : samples)
         write_sample(out, game_id, sample, winner);
     return samples.size();
@@ -100,12 +110,14 @@ int main(int argc, char** argv) {
     bool append = false, overwrite = false;
     std::string network_path = "";
     std::string variant_name = "brandubh";
+    int defender_depth = 0;  // 0: the same as the attackers
     std::vector<std::string> args;  // everything that is not a flag
     for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
         if (arg == "--append") append = true;
         else if (arg == "--overwrite") overwrite = true;
         else if (arg == "--network" && i + 1 < argc) network_path = argv[++i];
+        else if (arg == "--defender-depth" && i + 1 < argc) defender_depth = std::stoi(argv[++i]);
         else if (arg == "--variant" && i + 1 < argc) variant_name = argv[++i];
         else args.push_back(arg);
     }
@@ -113,6 +125,7 @@ int main(int argc, char** argv) {
     const std::string path = args.size() > 0 ? args[0] : "";
     const int games = args.size() > 1 ? std::stoi(args[1]) : 10;
     const int depth = args.size() > 2 ? std::stoi(args[2]) : 4;
+    if (defender_depth == 0) defender_depth = depth;
     const unsigned seed = args.size() > 3 ? std::stoul(args[3]) : 42;
     const int threads = args.size() > 4
                             ? std::stoi(args[4])
@@ -173,7 +186,8 @@ int main(int argc, char** argv) {
                     // 3. Play without holding the lock. This is the slow part.
                     std::ostringstream text;
                     const std::size_t count =
-                        play_one_game<Variant>(text, id, depth, rng, eval);
+                        play_one_game<Variant>(text, id, depth, defender_depth,
+                                               rng, eval);
 
                     // 4. One thread at a time from here to the closing brace.
                     const std::lock_guard lock(mutex);

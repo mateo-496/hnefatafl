@@ -16,6 +16,7 @@ struct Brandubh {
     static constexpr bool SHIELDWALL = false;
     static constexpr bool ENCIRCLEMENT = false;
     static constexpr bool EXIT_FORT = false;
+    static constexpr bool WATCH_CORNERS = false;  // in evaluate
     static constexpr Repetition REPETITION = Repetition::MoverLoses;
     static constexpr std::string_view START =
         "...A...\n"
@@ -34,6 +35,7 @@ struct Copenhagen {
     static constexpr bool SHIELDWALL = true;
     static constexpr bool ENCIRCLEMENT = true;
     static constexpr bool EXIT_FORT = true;
+    static constexpr bool WATCH_CORNERS = true;  // in evaluate
     static constexpr Repetition REPETITION = Repetition::DefendersLose;
     static constexpr std::string_view START =
         "...AAAAA...\n"
